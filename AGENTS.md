@@ -12,13 +12,13 @@ This file provides guidance to OpenCode when working with code in this repositor
   for ephemeral output — unless the operator explicitly asks for the file to be
   committed and where it should live.
   
-## Git & Pull Request Guardrails (opencode-proxy)
-*(Apply these rules ONLY when working inside the `opencode-proxy` repository.)*
+## Git & Pull Request Guardrails
 
 - **NEVER** create, open, or merge a Pull Request (`gh pr create`, `gh pr merge`, or via API/MCP) without explicit operator approval in the current turn.
 - **NEVER** reference or target `upstream` or `betri28/opencode-proxy` in any command (blocked by runtime permissions).
-- **Working Branch:** Perform all development work on `main` (or feature branches branched off `main`) bound to `origin` (`raychorn/opencode-proxy`).
+- **Working Branch:** Perform all development work exclusively on `main` (or feature branches branched off `main`) bound to `origin` (`raychorn/opencode-proxy`).
 - **Upstream Sync:** Do not run `git fetch upstream` or touch `master`; the operator handles all upstream syncs manually.
+- **Secrets:** Never read, print, or commit `.env` or `logs/requests.db`; use `.env.example` when inspecting configuration keys.
 
 ## Container Runtime (Podman)
 
@@ -108,11 +108,3 @@ Optional server overrides:
 ### Web Dashboard
 - Static files in `static/` directory
 - Token usage stats and request history via API endpoints
-
-## Git, Security & Pull Request Guardrails
-
-- **NEVER** create, open, or merge a Pull Request (`gh pr create`, `gh pr merge`, or via API/MCP) without explicit operator approval in the current turn.
-- **NEVER** reference or target `upstream` or `betri28/opencode-proxy` in any command (enforced by runtime permissions).
-- **Working Branch:** Perform all development work exclusively on `main` (or feature branches branched off `main`) bound to `origin` (`raychorn/opencode-proxy`).
-- **Upstream Sync:** Do not run `git fetch upstream` or touch `master`; the operator handles all upstream syncs manually.
-- **Secrets:** Never read, print, or commit `.env` or `logs/requests.db`; use `.env.example` when inspecting configuration keys.
