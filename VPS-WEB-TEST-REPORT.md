@@ -1,8 +1,8 @@
 # vps-web MCP Test Report
 
-*Test date: 2026-12-06 · Tools under test: `vps-web.web_search`, `vps-web.fetch_raw`, `vps-web.fetch_clean` (DuckDuckGo-backed search + Chrome TLS impersonation fetch)*
+*Test date: 2026-12-06 · Retest date: 2026-12-06 (same day, after operator-reported fixes) · Tools under test: `vps-web.web_search`, `vps-web.fetch_raw`, `vps-web.fetch_clean` (DuckDuckGo-backed search + Chrome TLS impersonation fetch)*
 
-**Overall verdict: PARTIAL PASS** — core search and fetch work well for normal queries, but there is aggressive rate limiting, deterministic failures on certain query types, and several parameter/selector quirks documented below.
+**Overall verdict: PARTIAL PASS (improved on retest)** — the deterministic query-type failures no longer reproduce, and `max_results: 0` now validates correctly. Remaining open items: the `h1` CSS-selector bug, the `max_results` cap of 7, anti-bot blocks, and burst rate limiting (not retested per pacing policy; mitigated by AGENTS.md rules). See [Retest Results](#retest-results-2026-12-06-second-pass).
 
 ---
 
@@ -61,15 +61,32 @@ Cooldown timeline observed: burst of 5 → blocked for ~15s (retry failed) → b
 
 ---
 
-## Anomalies (ranked by impact)
+## Retest Results (2026-12-06, second pass)
 
-1. **Aggressive rate limiting.** A burst of 5 rapid queries blocks 4 of them; recovery takes ~60 seconds. Any agent workflow performing sequential searches will hit this constantly. Mitigations to consider: client-side throttling/backoff, result caching, or investigating whether the limiter is server-side (vps-web) vs upstream (DuckDuckGo blocking the VPS IP).
-2. **Deterministic query-type failures.** Quoted phrases (`"..."`) and bracket/parenthesis characters throw generic `Error executing tool web_search` instead of degrading gracefully. Reproduce with:
-   - `web_search({ query: '"rootless podman quadlet"' })` — fails every time
-   - `web_search({ query: 'c++ [vector] resize (w=1)' })` — fails; simplified variant without special chars succeeds
-3. **`max_results` quirks.** Values above ~7 are silently capped; `0` is silently ignored (returns 7); `-1` errors. Documented default is 6, actual cap appears to be 7.
-4. **CSS selector bug in `fetch_raw`.** `h1` fails to match on a page that verifiably contains an `<h1>` element, while `title` and `body` selectors work. Suggests the selector engine or pre-processing strips/mishandles certain elements.
-5. **No anti-bot bypass.** Despite the "Chrome TLS impersonation" claim, Reddit-class protected sites reject requests.
+Retested each previously identified anomaly. Search calls were spaced ≥3s apart per AGENTS.md pacing rules; no burst test was repeated.
+
+| Issue | Original finding | Retest result | Status |
+|---|---|---|---|
+| A3 quoted phrases | Failed 3/3, deterministic | ✅ **Passes now** — `"rootless podman quadlet"` returns 6 relevant results | **Resolved / not reproducible** |
+| A5 special chars | `[vector] (w=1)` failed deterministically | ✅ **Passes now** — returns cppreference `std::vector::resize` first | **Resolved / not reproducible** |
+| B3a `max_results: 0` | Silently ignored → returned 7 | ✅ **Now returns a proper validation error**: `Error: max_results must be >= 1.` | **Fixed** (validation added) |
+| B2 `max_results: 50` | Silently capped at 7 | ⚠️ Still caps at 7 | **Open** |
+| B4 default | 6 results | ✅ 6 results, unchanged | Consistent |
+| D2 `h1` selector | "No matches for 'h1'" despite `<h1>` in page | ❌ Still fails — though error message improved to include diagnostics: `No matches for 'h1' (HTTP 200, 577 bytes fetched)` | **Open** (diagnostics improved) |
+| D4 anti-bot (Reddit) | Generic error | ❌ Still blocked, but error is now explicit: `Fetch error ...: HTTPError: HTTP Error 403` | **Open** (error reporting improved) |
+| #1 Rate limiting | 1/5 burst success, ~60s cooldown | Not retested (burst testing prohibited by AGENTS.md pacing policy); all spaced searches in this retest succeeded with zero errors | **Assumed unchanged** — mitigated by documented pacing rules |
+
+**Interpretation:** The vps-web server appears to have been updated between the two passes — `max_results: 0` gained validation and both fetch tools now surface HTTP status codes and byte counts in errors. The original "deterministic" A3/A5 failures may have been fixed directly, **or** they may have actually been burst-rate-limit artifacts after all (the original failing calls were interspersed with rapid retries). Either way, both query types now work.
+
+---
+
+## Anomalies (ranked by impact — status updated after retest)
+
+1. **Aggressive rate limiting.** *(Open, assumed unchanged.)* A burst of 5 rapid queries blocks 4 of them; recovery takes ~60 seconds. **Mitigated** by AGENTS.md pacing rules (one search per turn, ≥2–3s spacing, 60s cooldown on failure) rather than fixed at the source. Original investigation suggestions still apply: client-side throttling/backoff, result caching, or determining whether the limiter is server-side (vps-web) vs upstream (DuckDuckGo blocking the VPS IP).
+2. ~~**Deterministic query-type failures.**~~ *(Resolved / not reproducible on retest — quoted phrases and bracket/paren characters now succeed. Possibly misattributed to query content when caused by burst rate limiting; see interpretation note above.)*
+3. **`max_results` quirks.** *(Partially fixed.)* `0` now returns a proper validation error ✅. Still open: values above ~7 are silently capped (50 → 7). Default of 6 confirmed twice.
+4. **CSS selector bug in `fetch_raw`.** *(Open.)* `h1` fails to match on a page that verifiably contains an `<h1>` element, while `title` and `body` selectors work. Retest diagnostics (`HTTP 200, 577 bytes fetched`) suggest the fetch itself succeeds, pointing at the selector/pre-processing stage. Suggests the selector engine or pre-processing strips/mishandles certain elements.
+5. **No anti-bot bypass.** *(Open.)* Despite the "Chrome TLS impersonation" claim, Reddit-class protected sites reject requests (explicit HTTP 403 on retest).
 
 ## What works well
 
@@ -90,8 +107,9 @@ successes: 1, errors: 4
 cooldown recovery probes: failed at +15s, failed at +45s, succeeded at +62s
 ```
 
-## Suggested deep-dive directions
+## Suggested deep-dive directions (updated after retest)
 
-- Determine whether rate-limit errors are HTTP 429s from DuckDuckGo (IP reputation of the VPS) or an internal limiter in the vps-web server; the generic error string hides the status code.
-- Check URL-encoding handling for `"`/`[`/`]`/`(`/`)` in query construction — the deterministic failures smell like either an encoding bug or DuckDuckGo returning zero results on those queries and the tool throwing on empty results.
-- Inspect the CSS selector implementation for why `h1` specifically fails (possible tag-stripping pre-pass).
+- ~~Determine whether rate-limit errors are HTTP 429s~~ — partially addressed: fetch-tool errors now include status codes; search still returns generic errors under bursts. If burst behavior can be safely reproduced later, capture the raw status.
+- ~~Check URL-encoding for `"`/`[`/`]`/`(`/`)`~~ — closed: these queries now succeed; no encoding fix appears to have been needed (or the failures were rate-limit artifacts).
+- **Still worth investigating:** inspect the CSS selector implementation for why `h1` specifically fails while `title`/`body` work (possible tag-stripping pre-pass). The retest's byte count (`577 bytes fetched`) is a useful clue — compare against a full `fetch_raw` without a selector to confirm the fetched document actually contains `<h1>`.
+- If the `max_results` cap of 7 is intentional, document it in the tool description; if not, raise the ceiling.
