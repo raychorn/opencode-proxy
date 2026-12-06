@@ -10,6 +10,19 @@ This file provides guidance to OpenCode when working with code in this repositor
 - **Working Branch:** Perform all development work on `main` (or feature branches branched off `main`) bound to `origin` (`raychorn/opencode-proxy`).
 - **Upstream Sync:** Do not run `git fetch upstream` or touch `master`; the operator handles all upstream syncs manually.
 
+## Container Runtime (Podman)
+
+- This environment runs **Podman** (rootless) instead of Docker.
+- **NEVER** run `docker` or `docker-compose` commands directly; always substitute `podman` and `podman-compose` (or `podman compose`).
+- Existing `Dockerfile` and `docker-compose.yml` files in this repository are compatible with Podman, but do not modify them to hardcode Podman-specific syntax unless explicitly requested (keep them clean for upstream compatibility).
+- Prefer rootless container execution and verify port bindings (`4000` and `8082`) do not conflict with running user systemd Quadlet services.
+
+## Workspace & Service Boundaries
+
+- **Project Scope Only:** Restrict all file reads, edits, and searches strictly to `~/Projects/opencode-proxy`. Do not inspect `~/.config/containers/systemd/`, `~/.config/systemd/`, or other host directories.
+- **No Host Service Management:** Never run `systemctl` commands or attempt to inspect, stop, or restart host systemd Quadlet services.
+- **Container Runtime:** Use rootless `podman` / `podman-compose` (never `docker`) only when explicitly requested for local testing inside this repository.
+
 ## Running the Application
 
 ```bash
