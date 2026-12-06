@@ -2,6 +2,16 @@ This file provides guidance to OpenCode when working with code in this repositor
 
 # OpenCode Instructions (opencode-proxy)
 
+## Project Hygiene
+
+- **Clean Project Root:** The repository root is reserved for existing top-level
+  files only (`opencode.py`, `README.md`, `LICENSE`, config/docker files). Do NOT
+  create new files or directories in the project root without explicit operator
+  approval in the current turn. Scratch artifacts (reports, analyses, notes) belong
+  in a dedicated untracked location — prefer `docs/` (gitignored) or `/tmp/opencode`
+  for ephemeral output — unless the operator explicitly asks for the file to be
+  committed and where it should live.
+  
 ## Git & Pull Request Guardrails (opencode-proxy)
 *(Apply these rules ONLY when working inside the `opencode-proxy` repository.)*
 
