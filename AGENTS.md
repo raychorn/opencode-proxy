@@ -8,7 +8,7 @@ This file provides guidance to OpenCode when working with code in this repositor
   files only (`opencode.py`, `README.md`, `LICENSE`, config/docker files). Do NOT
   create new files or directories in the project root without explicit operator
   approval in the current turn. Scratch artifacts (reports, analyses, notes) belong
-  in a dedicated untracked location — prefer `docs/` (gitignored) or `/tmp/opencode`
+  in a dedicated untracked location — prefer `/tmp/opencode`
   for ephemeral output — unless the operator explicitly asks for the file to be
   committed and where it should live.
   
@@ -37,7 +37,6 @@ This file provides guidance to OpenCode when working with code in this repositor
 
 - **Project Scope Only:** Restrict all file reads, edits, and searches strictly to `~/Projects/opencode-proxy`. Do not inspect `~/.config/containers/systemd/`, `~/.config/systemd/`, or other host directories.
 - **No Host Service Management:** Never run `systemctl` commands or attempt to inspect, stop, or restart host systemd Quadlet services.
-- **Container Runtime:** Use rootless `podman` / `podman-compose` (never `docker`) only when explicitly requested for local testing inside this repository.
 
 ## Running the Application
 
