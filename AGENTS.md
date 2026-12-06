@@ -17,6 +17,12 @@ This file provides guidance to OpenCode when working with code in this repositor
 - Existing `Dockerfile` and `docker-compose.yml` files in this repository are compatible with Podman, but do not modify them to hardcode Podman-specific syntax unless explicitly requested (keep them clean for upstream compatibility).
 - Prefer rootless container execution and verify port bindings (`4000` and `8082`) do not conflict with running user systemd Quadlet services.
 
+## Web Search & Scraping (`vps-web` MCP)
+* **Pacing & Rate Limits:** `vps-web.web_search` is backed by DuckDuckGo from a datacenter IP and enforces strict burst rate limits (~60-second cooldown after rapid consecutive queries). Never issue parallel or rapid-fire `web_search` tool calls—run at most one search per turn, wait for results, and space sequential searches by at least 2–3 seconds.
+* **Query Formatting:** Use concise, unquoted keyword queries (3–6 words). Avoid exact-phrase quotes (`"..."`) or special regex/code brackets (`[]`, `()`) unless necessary, as upstream search parsers may reject them.
+* **Cooldown Handling:** If `web_search` returns a rate-limit or empty-result error, do not retry immediately in a tight loop. Wait at least 60 seconds before issuing another search, or use `fetch_clean` directly on known documentation URLs in the meantime.
+* **Fetch Preference:** Always prefer `vps-web.fetch_clean` over `vps-web.fetch_raw` to conserve context tokens. Use `fetch_raw` (with a targeted `css_selector`) only when inspecting DOM markup or embedded JSON blobs.
+
 ## Workspace & Service Boundaries
 
 - **Project Scope Only:** Restrict all file reads, edits, and searches strictly to `~/Projects/opencode-proxy`. Do not inspect `~/.config/containers/systemd/`, `~/.config/systemd/`, or other host directories.
