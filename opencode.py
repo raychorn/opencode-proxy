@@ -3,21 +3,25 @@ Claude Code Proxy → opencode.ai
 Convert Anthropic /v1/messages ↔ OpenAI chat/completions
 """
 
+import os
 import json
-import uuid
 import time
 import base64
 import logging
-import os
 import sqlite3
-import threading
 import asyncio
+import uuid
+import threading
+import collections
+from typing import Any
 from contextlib import asynccontextmanager
+from collections.abc import Mapping
+
 import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.responses import StreamingResponse
 
-from config import API_KEY, PROXY, MODELS, ROUTES, get_model_config, HOST, PORT, WEB_PORT, NO_MULTIMODAL
+from config import API_KEY, PROXY, MODELS, ROUTES, HOST, PORT, WEB_PORT, NO_MULTIMODAL, get_model_config
 
 try:
     import tiktoken
@@ -66,9 +70,7 @@ for col, default in [("protocol", "NULL"), ("is_stream", "0"), ("thinking", "NUL
 _conn.commit()
 
 
-def _save_request(req_id, model, original_model, duration_ms,
-                  tokens_input, tokens_output, tokens_cache, success=True, error=None,
-                  protocol=None, is_stream=False, thinking=None, effort=None):
+def _save_request(req_id: str, model: str, original_model: str, duration_ms: int, tokens_input: int, tokens_output: int, tokens_cache: int, success: bool = True, error: str | None = None, protocol: str | None = None, is_stream: bool = False, thinking: str | None = None, effort: str | None = None) -> None:
     timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
     with _db_lock:
         _conn.execute("""
@@ -83,8 +85,7 @@ def _save_request(req_id, model, original_model, duration_ms,
 
 
 # Token usage tracking (in-memory, lost on restart)
-import collections as _collections
-_token_usage = _collections.defaultdict(lambda: {"input": 0, "output": 0, "cache": 0})
+_token_usage = collections.defaultdict(lambda: {"input": 0, "output": 0, "cache": 0})
 for model in MODELS:
     _token_usage[model] = {"input": 0, "output": 0, "cache": 0}
 _token_lock = threading.Lock()
@@ -95,7 +96,7 @@ _client = httpx.AsyncClient(transport=_transport, timeout=300)
 
 
 @asynccontextmanager
-async def lifespan(app):
+async def lifespan(app: FastAPI) -> Any:
     yield
     await _client.aclose()
     _conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -127,7 +128,7 @@ def _is_text_format(mt: str) -> bool:
     return mt.lower() in _TEXT_FORMATS
 
 
-def _convert_media_block(source: dict, mt: str):
+def _convert_media_block(source: Mapping[str, object], mt: str) -> dict[str, object] | None:
     source_type = source.get("type", "")
     if _is_text_format(mt):
         if source_type == "base64" and source.get("data"):
@@ -155,11 +156,11 @@ def _convert_media_block(source: dict, mt: str):
     return None
 
 
-def _sse(event: str, payload: dict) -> bytes:
+def _sse(event: str, payload: Mapping[str, object]) -> bytes:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n".encode()
 
 
-def _forward_headers(resp_headers) -> dict:
+def _forward_headers(resp_headers: Mapping[str, str]) -> dict[str, str]:
     """Forward informational upstream headers to the client response."""
     headers = {}
     for key, value in resp_headers.items():
@@ -169,7 +170,7 @@ def _forward_headers(resp_headers) -> dict:
     return headers
 
 
-def _route_for(model_name: str) -> dict:
+def _route_for(model_name: str) -> Mapping[str, object]:
     name = model_name.lower().strip()
     if not name:
         return ROUTES["sonnet"]
@@ -179,7 +180,7 @@ def _route_for(model_name: str) -> dict:
     return ROUTES["sonnet"]
 
 
-def _extract_text(content) -> str:
+def _extract_text(content: object) -> str:
     if isinstance(content, str):
         return content
     if isinstance(content, list):
@@ -204,7 +205,7 @@ def _extract_text(content) -> str:
     return str(content) if content else ""
 
 
-def anthropic_to_openai(body: dict, model: str) -> dict:
+def anthropic_to_openai(body: Mapping[str, object], model: str) -> dict[str, object]:
     thinking = isinstance(body.get("thinking"), dict) and body["thinking"].get("type") in ("enabled", "adaptive")
 
     messages = []
@@ -248,7 +249,7 @@ def anthropic_to_openai(body: dict, model: str) -> dict:
         if sys_blocks:
             # If only text blocks (no media), join as plain string for maximum compatibility
             has_sys_media = any(b.get("type") not in ("text",) for b in sys_blocks)
-            if has_sys_media and model not in NO_MULTIMODAL:
+            if (has_sys_media) and (model not in NO_MULTIMODAL):
                 messages.append({"role": "system", "content": sys_blocks})
             else:
                 sys_texts = [b.get("text", "") for b in sys_blocks if b.get("type") == "text"]
@@ -263,7 +264,7 @@ def anthropic_to_openai(body: dict, model: str) -> dict:
         # Simple string content
         if isinstance(content, str):
             out = {"role": role, "content": content}
-            if thinking and is_asst:
+            if (thinking) and (is_asst):
                 out["reasoning_content"] = " "
             messages.append(out)
             continue
@@ -337,7 +338,7 @@ def anthropic_to_openai(body: dict, model: str) -> dict:
         # Then emit the main message (text + images + tool_calls + thinking)
         joined_thinking = "\n".join(thinking_parts) if thinking_parts else ""
         force_string = model in NO_MULTIMODAL
-        if force_string and has_media:
+        if (force_string) and (has_media):
             _log(f"  WARN: model {model} does not support multimodal content, media dropped")
         if tool_calls:
             out = {
@@ -347,21 +348,21 @@ def anthropic_to_openai(body: dict, model: str) -> dict:
             }
             if joined_thinking:
                 out["reasoning_content"] = joined_thinking
-            elif thinking and is_asst:
+            elif (thinking) and (is_asst):
                 out["reasoning_content"] = " "
             messages.append(out)
-        elif has_media and not force_string:
+        elif (has_media) and (not force_string):
             out = {"role": role, "content": content_blocks}
             if joined_thinking:
                 out["reasoning_content"] = joined_thinking
-            elif thinking and is_asst:
+            elif (thinking) and (is_asst):
                 out["reasoning_content"] = " "
             messages.append(out)
-        elif text_parts or thinking_parts or (thinking and is_asst) or has_media:
+        elif (text_parts) or (thinking_parts) or ((thinking) and (is_asst)) or (has_media):
             out = {"role": role, "content": "\n".join(text_parts) if text_parts else ""}
             if joined_thinking:
                 out["reasoning_content"] = joined_thinking
-            elif thinking and is_asst:
+            elif (thinking) and (is_asst):
                 out["reasoning_content"] = " "
             messages.append(out)
 
@@ -370,7 +371,7 @@ def anthropic_to_openai(body: dict, model: str) -> dict:
            "max_tokens": body.get("max_tokens", 16384),
            "stream": body.get("stream", False)}
 
-    if thinking and isinstance(body.get("thinking"), dict) and body["thinking"].get("budget_tokens"):
+    if (thinking) and isinstance(body.get("thinking"), dict) and (body["thinking"].get("budget_tokens")):
         oai["max_completion_tokens"] = body["thinking"]["budget_tokens"]
 
     for key, oai_key in [("temperature", "temperature"), ("top_p", "top_p"), ("stop_sequences", "stop")]:
@@ -397,7 +398,7 @@ def anthropic_to_openai(body: dict, model: str) -> dict:
     return oai
 
 
-def openai_to_anthropic(resp: dict, model: str) -> dict:
+def openai_to_anthropic(resp: Mapping[str, object], model: str) -> dict[str, object]:
     choice = resp.get("choices", [{}])[0]
     msg = choice.get("message", {})
     usage = resp.get("usage", {})
@@ -444,7 +445,7 @@ def _estimate_tokens(text: str) -> int:
     return max(1, len(text) // 3)
 
 
-def _estimate_input_tokens(body: dict) -> int:
+def _estimate_input_tokens(body: Mapping[str, object]) -> int:
     """Estimate input tokens from message content, tools, and tool_results."""
     chunks = []
 
@@ -503,7 +504,7 @@ def _estimate_input_tokens(body: dict) -> int:
     return max(1, len(combined) // 3)
 
 
-def _extract_cache_tokens(usage: dict) -> int:
+def _extract_cache_tokens(usage: Mapping[str, object]) -> int:
     """Return total cached tokens (read + creation) from usage."""
     total = 0
     details = usage.get("prompt_tokens_details") or {}
@@ -517,7 +518,7 @@ def _extract_cache_tokens(usage: dict) -> int:
     return total
 
 
-def _get_output_tokens(usage: dict) -> int:
+def _get_output_tokens(usage: Mapping[str, object]) -> int:
     """Get output tokens including reasoning_tokens from completion_tokens_details."""
     output = usage.get("completion_tokens") or 0
     details = usage.get("completion_tokens_details") or {}
@@ -529,9 +530,9 @@ def _elapsed_ms(start_time: float) -> int:
     return max(1, int((time.time() - start_time) * 1000))
 
 
-@app.api_route("/v1/messages", methods=["POST"])
-@app.api_route("/anthropic/v1/messages", methods=["POST"])
-async def messages(request: Request):
+@app.api_route("/v1/messages", methods=["POST"], response_model=None)
+@app.api_route("/anthropic/v1/messages", methods=["POST"], response_model=None)
+async def messages(request: Request) -> Response | StreamingResponse:
     req_id = f"msg_{uuid.uuid4().hex[:24]}"
     start_time = time.time()
 
@@ -594,7 +595,7 @@ async def messages(request: Request):
         with _token_lock:
             _token_usage[model_id]["input"] += est_input
 
-        async def anthropic_stream():
+        async def anthropic_stream() -> Any:
             stream_in = None
             stream_out = stream_cache = 0
             _line_buf = ""
@@ -662,12 +663,12 @@ async def messages(request: Request):
                              stream_in if stream_in is not None else est_input, stream_out, stream_cache, success=False,
                              error="cancelled" if is_cancelled else str(e),
                              protocol=protocol, is_stream=True, thinking=thinking_type, effort=effort)
-                if not is_cancelled and not _sent_data:
+                if (not is_cancelled) and (not _sent_data):
                     error_payload = {"type": "error", "error": {"type": "api_error", "message": str(e)}}
                     yield _sse("error", error_payload)
                 return
             logged_in = stream_in if stream_in is not None else est_input
-            if stream_in is not None or stream_out:
+            if (stream_in is not None) or (stream_out):
                 _log(f"  ← {model_id} | +{logged_in} in | +{stream_out} out | +{stream_cache} cache")
                 _save_request(req_id, model_id, original_model, _elapsed_ms(start_time),
                              logged_in, stream_out, stream_cache, success=True,
@@ -722,7 +723,7 @@ async def messages(request: Request):
     with _token_lock:
         _token_usage[model_id]["input"] += stream_in_est
 
-    async def stream_gen():
+    async def stream_gen() -> Any:
         started = False
         open_blocks = []
         text_block_idx = None
@@ -765,7 +766,7 @@ async def messages(request: Request):
                                 if final_out is None:
                                     total = actual_usage.get("total_tokens")
                                     prompt = actual_usage.get("prompt_tokens")
-                                    if total is not None and prompt is not None:
+                                    if (total is not None) and (prompt is not None):
                                         final_out = total - prompt
                                 if final_out is None:
                                     final_out = stream_out_tokens
@@ -808,18 +809,18 @@ async def messages(request: Request):
                         continue
 
                     chunk_usage = chunk.get("usage")
-                    if chunk_usage and isinstance(chunk_usage, dict):
+                    if (chunk_usage) and isinstance(chunk_usage, dict):
                         actual_usage = chunk_usage
 
                     choices = chunk.get("choices", [])
-                    if not choices or not isinstance(choices, list):
+                    if (not choices) or (not isinstance(choices, list)):
                         continue
                     first_choice = choices[0] if choices else {}
                     if isinstance(first_choice, dict):
                         if first_choice.get("finish_reason"):
                             finish_reason = first_choice["finish_reason"]
                     delta = first_choice.get("delta", {}) if isinstance(first_choice, dict) else {}
-                    if not delta or not isinstance(delta, dict):
+                    if (not delta) or (not isinstance(delta, dict)):
                         delta = {}
 
                     if not started:
@@ -852,7 +853,7 @@ async def messages(request: Request):
 
                     # Reasoning content
                     reasoning = delta.get("reasoning_content")
-                    if isinstance(reasoning, str) and reasoning:
+                    if (isinstance(reasoning, str)) and (reasoning):
                         if reasoning_block_idx is None:
                             reasoning_block_idx = next_block_idx
                             next_block_idx += 1
@@ -921,7 +922,7 @@ async def messages(request: Request):
 
 
 @app.get("/health")
-async def health():
+async def health() -> dict[str, object]:
     with _db_lock:
         _conn.execute("SELECT 1")
     with _token_lock:
@@ -931,7 +932,7 @@ async def health():
 
 
 @app.post("/v1/messages/count_tokens")
-async def count_tokens(request: Request):
+async def count_tokens(request: Request) -> dict[str, int]:
     try:
         body = json.loads(await request.body())
     except Exception:
@@ -941,7 +942,6 @@ async def count_tokens(request: Request):
 
 
 if __name__ == "__main__":
-    import threading as th
     from uvicorn import Config, Server
 
     h = RichLogHandler()
@@ -953,13 +953,13 @@ if __name__ == "__main__":
     config = Config(app, host=HOST, port=PORT, log_level="info", log_config=None)
     server = Server(config)
 
-    thread = th.Thread(target=server.run, daemon=True)
+    thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
 
     if WEB_PORT != PORT:
         web_config = Config(app, host=HOST, port=WEB_PORT, log_level="info", log_config=None)
         web_server = Server(web_config)
-        web_thread = th.Thread(target=web_server.run, daemon=True)
+        web_thread = threading.Thread(target=web_server.run, daemon=True)
         web_thread.start()
 
     time.sleep(0.5)
