@@ -22,9 +22,9 @@ API_KEY = os.getenv("OPENCODE_API_KEY")
 
 API_BASE_OPENAI    = "https://opencode.ai/zen/go/v1/chat/completions"
 API_BASE_ANTHROPIC = "https://opencode.ai/zen/go/v1/messages"
-HOST = "0.0.0.0"
-PORT = 4000
-WEB_PORT = 8082
+HOST = os.getenv("OPENCODE_HOST", "0.0.0.0")
+PORT = int(os.getenv("OPENCODE_PORT", "4000"))
+WEB_PORT = int(os.getenv("OPENCODE_WEB_PORT", "8082"))
 
 MODELS = {
     # model_id          : config dict  (multimodal=True → supports array content with images/files)

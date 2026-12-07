@@ -4,6 +4,7 @@
 #
 # Usage:
 #   ./proxyctl.sh setup     Build the .venv and install dependencies (delegates to proxysetup.sh)
+#   ./proxyctl.sh env       Run the interactive .env setup wizard (proxyenv.sh)
 #   ./proxyctl.sh start     Start the proxy (API + web dashboard) in the background
 #   ./proxyctl.sh stop      Stop the proxy gracefully
 #   ./proxyctl.sh restart   Stop then start
@@ -67,10 +68,27 @@ cmd_setup() {
     "$setup_script" "${@:2}"
 }
 
+cmd_env() {
+    local env_script="$SCRIPT_DIR/proxyenv.sh"
+    if [[ ! -x "$env_script" ]]; then
+        echo "ERROR: $env_script not found or not executable"
+        return 1
+    fi
+    "$env_script"
+}
+
 cmd_start() {
     if _is_running; then
         echo "proxy already running (PID $(cat "$PID_FILE"))"
         return 0
+    fi
+
+    if [[ ! -f "$SCRIPT_DIR/.env" ]]; then
+        echo ".env not found — launching the .env setup wizard..."
+        if ! cmd_env; then
+            echo "ERROR: .env setup did not complete. Retry with './proxyctl.sh env'."
+            return 1
+        fi
     fi
 
     if [[ ! -x "$PYTHON" ]]; then
@@ -167,13 +185,14 @@ cmd_logs() {
 
 case "${1:-}" in
     setup)   cmd_setup "$@" ;;
+    env)     cmd_env ;;
     start)   cmd_start ;;
     stop)    cmd_stop ;;
     restart) cmd_stop; cmd_start ;;
     status)  cmd_status ;;
     logs)    cmd_logs ;;
     *)
-        echo "Usage: $0 {setup|start|stop|restart|status|logs}"
+        echo "Usage: $0 {setup|env|start|stop|restart|status|logs}"
         exit 1
         ;;
 esac
