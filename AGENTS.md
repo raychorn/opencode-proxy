@@ -41,7 +41,8 @@ When adding or modifying code in `opencode-proxy`, strictly adhere to the follow
 #### Logic, Imports & Line Formatting
 * **Explicit Boolean Parentheses:** Always wrap compound boolean expressions and individual comparison clauses in explicit parentheses for clarity.
 * **Import Grouping & Length Sorting:** Group imports into standard library, third-party, and `opencode-proxy` local blocks separated by a single blank line. Within each group, sort import lines by character length from shortest to longest.
-* **Preserve Line Length:** **Do not** wrap, split, or shorten lines of code to conform to PEP 8 line-length limits (e.g., 79 or 88 characters). Keep existing line formatting intact even when inline type annotations extend a signature's length.
+* **Vertical Parameter Stacking (3+ Parameters):** When a function or method signature has **3 or more parameters**, format it vertically with **one parameter per line**, indented by 4 spaces, and include a trailing comma after the final parameter. Place the closing parenthesis and return type (`) -> ReturnType:`) on their own dedicated line.
+* **Preserve Line Length Elsewhere:** Outside of multi-parameter function signatures, **do not** wrap, split, or shorten lines of code (such as `if` conditions, expressions, or single-line calls) to conform to PEP 8 line-length limits (e.g., 79 or 88 characters).
 
 #### Untyped Codebase & Type Checker Guidelines
 * **Incremental Typing:** Add full type annotations to all newly written functions, methods, and classes, as well as any existing functions you directly modify. Do not rewrite unrelated untyped files unless explicitly requested.
@@ -71,7 +72,11 @@ class ProxyClient(Protocol):
 
 
 class RequestRouter:
-    def __init__(self, targets: Iterable[UpstreamTarget], timeout: float = 30.0) -> None:
+    def __init__(
+        self,
+        targets: Iterable[UpstreamTarget],
+        timeout: float = 30.0,
+    ) -> None:
         self.targets: list[UpstreamTarget] = list(targets)
         self.timeout: float = timeout
 
