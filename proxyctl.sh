@@ -57,8 +57,11 @@ cmd_start() {
     fi
 
     if [[ ! -x "$PYTHON" ]]; then
-        echo "ERROR: $PYTHON not found. Run './proxyctl.sh setup' first (or ./proxysetup.sh --force to rebuild)."
-        return 1
+        echo ".venv not found — running setup first..."
+        if ! cmd_setup; then
+            echo "ERROR: automatic setup failed. Fix the issue and retry './proxyctl.sh start'."
+            return 1
+        fi
     fi
 
     echo "Starting opencode-proxy..."
