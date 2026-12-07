@@ -20,8 +20,23 @@ A python proxy that lets you use [OpenCode Go](https://opencode.ai/docs/go/) sub
 
 ## Installation
 
+Build the virtual environment and install dependencies:
+
 ```bash
-pip install -r requirements.txt
+./proxysetup.sh
+```
+
+This creates `.venv/` in the project root and installs everything from `requirements.txt`. To rebuild from scratch:
+
+```bash
+./proxysetup.sh --force
+```
+
+Or install manually without the script:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
 ```
 
 ## Docker
@@ -77,17 +92,40 @@ ANTHROPIC_AUTH_TOKEN=fake
 ANTHROPIC_BASE_URL=http://localhost:4000
 ```
 
-**Note:** The proxy server must be running (`python opencode.py`) before using Claude Code.
+**Note:** The proxy server must be running (`./proxyctl.sh start`) before using Claude Code.
 
 ## Running
 
+Start the proxy (API + web dashboard) as a background service:
+
 ```bash
-python opencode.py
+./proxyctl.sh start
 ```
 
 Server will start:
 - **API**: http://localhost:4000
 - **Web Dashboard**: http://localhost:8082
+
+### Control script
+
+`proxyctl.sh` manages the proxy lifecycle:
+
+| Command | Description |
+|---------|-------------|
+| `./proxyctl.sh setup` | Build `.venv` and install dependencies (delegates to `proxysetup.sh`) |
+| `./proxyctl.sh start` | Start in the background; waits for `/health` before reporting ready |
+| `./proxyctl.sh stop` | Graceful shutdown (SIGTERM, SIGKILL fallback) |
+| `./proxyctl.sh restart` | Stop then start |
+| `./proxyctl.sh status` | Show PID, port status, and health check |
+| `./proxyctl.sh logs` | Tail the proxy log output |
+
+The process runs headless with output captured to `logs/proxy.out` and its PID tracked in `logs/proxy.pid`.
+
+Alternatively, run in the foreground with the Rich terminal dashboard:
+
+```bash
+.venv/bin/python opencode.py
+```
 
 ## Web Dashboard
 
@@ -145,6 +183,8 @@ For other settings, edit `config/settings.py`:
 
 ```
 opencode.py              # Main FastAPI server
+proxyctl.sh              # Proxy lifecycle control (setup/start/stop/restart/status/logs)
+proxysetup.sh            # Build .venv and install dependencies
 config/
   __init__.py            # Package exports
   settings.py            # Configuration (PROXY, API_KEY, MODELS, ROUTES)
@@ -162,6 +202,8 @@ requirements.txt         # Python dependencies
 .gitignore               # Git ignore rules
 logs/                    # Runtime directory (auto-created)
   requests.db            # SQLite - request history
+  proxy.out              # Background process log (created by proxyctl.sh start)
+  proxy.pid              # PID file (created by proxyctl.sh start)
 ```
 
 ## License

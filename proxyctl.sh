@@ -3,6 +3,7 @@
 # proxyctl.sh — control script for the opencode-proxy server
 #
 # Usage:
+#   ./proxyctl.sh setup     Build the .venv and install dependencies (delegates to proxysetup.sh)
 #   ./proxyctl.sh start     Start the proxy (API + web dashboard) in the background
 #   ./proxyctl.sh stop      Stop the proxy gracefully
 #   ./proxyctl.sh restart   Stop then start
@@ -40,6 +41,15 @@ _wait_for_health() {
     return 1
 }
 
+cmd_setup() {
+    local setup_script="$SCRIPT_DIR/proxysetup.sh"
+    if [[ ! -x "$setup_script" ]]; then
+        echo "ERROR: $setup_script not found or not executable"
+        return 1
+    fi
+    "$setup_script" "${@:2}"
+}
+
 cmd_start() {
     if _is_running; then
         echo "proxy already running (PID $(cat "$PID_FILE"))"
@@ -47,7 +57,7 @@ cmd_start() {
     fi
 
     if [[ ! -x "$PYTHON" ]]; then
-        echo "ERROR: $PYTHON not found. Create a venv first: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+        echo "ERROR: $PYTHON not found. Run './proxyctl.sh setup' first (or ./proxysetup.sh --force to rebuild)."
         return 1
     fi
 
@@ -136,13 +146,14 @@ cmd_logs() {
 }
 
 case "${1:-}" in
+    setup)   cmd_setup "$@" ;;
     start)   cmd_start ;;
     stop)    cmd_stop ;;
     restart) cmd_stop; cmd_start ;;
     status)  cmd_status ;;
     logs)    cmd_logs ;;
     *)
-        echo "Usage: $0 {start|stop|restart|status|logs}"
+        echo "Usage: $0 {setup|start|stop|restart|status|logs}"
         exit 1
         ;;
 esac
