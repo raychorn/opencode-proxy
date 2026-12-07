@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+#
+# proxyctl.sh — control script for the opencode-proxy server
+#
+# Usage:
+#   ./proxyctl.sh start     Start the proxy (API + web dashboard) in the background
+#   ./proxyctl.sh stop      Stop the proxy gracefully
+#   ./proxyctl.sh restart   Stop then start
+#   ./proxyctl.sh status    Show whether the proxy is running and ports are listening
+#   ./proxyctl.sh logs      Tail the proxy log output (Ctrl-C to exit)
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PID_FILE="$SCRIPT_DIR/logs/proxy.pid"
+LOG_FILE="$SCRIPT_DIR/logs/proxy.out"
+PYTHON="$SCRIPT_DIR/.venv/bin/python"
+API_PORT=4000
+WEB_PORT=8082
+STARTUP_TIMEOUT=10  # seconds to wait for /health
+
+mkdir -p "$SCRIPT_DIR/logs"
+
+_is_running() {
+    [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null
+}
+
+_port_listening() {
+    (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null && exec 3>&- && return 0 || return 1
+}
+
+_wait_for_health() {
+    local deadline=$((SECONDS + STARTUP_TIMEOUT))
+    while (( SECONDS < deadline )); do
+        if curl -sf "http://localhost:$API_PORT/health" >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 0.5
+    done
+    return 1
+}
+
+cmd_start() {
+    if _is_running; then
+        echo "proxy already running (PID $(cat "$PID_FILE"))"
+        return 0
+    fi
+
+    if [[ ! -x "$PYTHON" ]]; then
+        echo "ERROR: $PYTHON not found. Create a venv first: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+        return 1
+    fi
+
+    echo "Starting opencode-proxy..."
+    nohup "$PYTHON" "$SCRIPT_DIR/opencode.py" >>"$LOG_FILE" 2>&1 &
+    local pid=$!
+    echo "$pid" >"$PID_FILE"
+
+    if _wait_for_health; then
+        echo "proxy started (PID $pid)"
+        echo "  API: http://localhost:$API_PORT"
+        echo "  Web: http://localhost:$WEB_PORT"
+    else
+        echo "WARNING: proxy process started (PID $pid) but /health did not respond within ${STARTUP_TIMEOUT}s"
+        echo "  Check logs: $LOG_FILE"
+    fi
+}
+
+cmd_stop() {
+    if ! _is_running; then
+        echo "proxy is not running"
+        rm -f "$PID_FILE"
+        return 0
+    fi
+
+    local pid
+    pid=$(cat "$PID_FILE")
+    echo "Stopping proxy (PID $pid)..."
+
+    # Graceful shutdown: SIGTERM triggers the lifespan handler (closes httpx client, checkpoints SQLite WAL)
+    kill -TERM "$pid" 2>/dev/null || true
+
+    local deadline=$((SECONDS + 5))
+    while (( SECONDS < deadline )); do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            echo "proxy stopped"
+            rm -f "$PID_FILE"
+            return 0
+        fi
+        sleep 0.5
+    done
+
+    echo "Process did not exit gracefully, sending SIGKILL..."
+    kill -KILL "$pid" 2>/dev/null || true
+    sleep 0.5
+    rm -f "$PID_FILE"
+    echo "proxy killed"
+}
+
+cmd_status() {
+    if _is_running; then
+        local pid
+        pid=$(cat "$PID_FILE")
+        echo "proxy running (PID $pid)"
+    else
+        echo "proxy not running"
+        rm -f "$PID_FILE" 2>/dev/null || true
+        return 1
+    fi
+
+    if _port_listening "$API_PORT"; then
+        echo "  API port $API_PORT: listening"
+    else
+        echo "  API port $API_PORT: NOT listening"
+    fi
+
+    if _port_listening "$WEB_PORT"; then
+        echo "  Web port $WEB_PORT: listening"
+    else
+        echo "  Web port $WEB_PORT: NOT listening"
+    fi
+
+    if curl -sf "http://localhost:$API_PORT/health" >/dev/null 2>&1; then
+        echo "  /health: OK"
+    else
+        echo "  /health: NOT responding"
+    fi
+}
+
+cmd_logs() {
+    if [[ ! -f "$LOG_FILE" ]]; then
+        echo "No log file found at $LOG_FILE"
+        return 1
+    fi
+    tail -f "$LOG_FILE"
+}
+
+case "${1:-}" in
+    start)   cmd_start ;;
+    stop)    cmd_stop ;;
+    restart) cmd_stop; cmd_start ;;
+    status)  cmd_status ;;
+    logs)    cmd_logs ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|status|logs}"
+        exit 1
+        ;;
+esac
