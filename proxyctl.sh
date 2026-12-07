@@ -15,12 +15,29 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PID_FILE="$SCRIPT_DIR/logs/proxy.pid"
 LOG_FILE="$SCRIPT_DIR/logs/proxy.out"
-PYTHON="$SCRIPT_DIR/.venv/bin/python"
-API_PORT=4000
-WEB_PORT=8082
-STARTUP_TIMEOUT=10  # seconds to wait for /health
 
 mkdir -p "$SCRIPT_DIR/logs"
+
+# Load runtime config from .env (shared with the Python app). The Python side
+# reads .env itself via config/settings.py; bash only needs the port numbers.
+# Real environment variables take precedence over .env values.
+if [[ -f "$SCRIPT_DIR/.env" ]]; then
+    while IFS='=' read -r key value; do
+        key="${key%%[[:space:]]*}"
+        case "$key" in
+            OPENCODE_PORT|OPENCODE_WEB_PORT)
+                value="${value%%#*}"
+                value="${value%"${value##*[![:space:]]}"}"
+                [[ -z "${!key:-}" ]] && export "$key=$value"
+                ;;
+        esac
+    done <"$SCRIPT_DIR/.env"
+fi
+
+API_PORT="${OPENCODE_PORT:-4000}"
+WEB_PORT="${OPENCODE_WEB_PORT:-8082}"
+STARTUP_TIMEOUT="${PROXYCTL_STARTUP_TIMEOUT:-10}"  # seconds to wait for /health
+PYTHON="$SCRIPT_DIR/.venv/bin/python"
 
 _is_running() {
     [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null
