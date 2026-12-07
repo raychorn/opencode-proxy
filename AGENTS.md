@@ -11,7 +11,14 @@ This file provides guidance to OpenCode when working with code in this repositor
   in a dedicated untracked location — prefer `/tmp/opencode`
   for ephemeral output — unless the operator explicitly asks for the file to be
   committed and where it should live.
-  
+
+### Python Module Size & Layout
+
+- **Size target:** ~300–500 lines per Python module (soft target). Split only when a module exceeds ~600–800 lines, and split by responsibility rather than line count alone.
+- **Extraction layout:** When reducing the size of a Python source file, place the extracted code modules in a sub-directory called `python/`, inside a named package derived from the source file's name (e.g., `opencode.py` → `python/opencode/routing.py`, `python/opencode/converters.py`).
+- **Entry-point preservation:** The original top-level file remains the entry point; it should re-export or delegate to the package so run commands (`python opencode.py`) and existing imports stay valid.
+- **No new root clutter:** `python/` is the only new top-level directory permitted for code extraction, keeping the Clean Project Root rule intact.
+
 ## Git & Pull Request Guardrails
 
 - **NEVER** create, open, or merge a Pull Request (`gh pr create`, `gh pr merge`, or via API/MCP) without explicit operator approval in the current turn.
