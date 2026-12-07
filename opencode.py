@@ -70,7 +70,21 @@ for col, default in [("protocol", "NULL"), ("is_stream", "0"), ("thinking", "NUL
 _conn.commit()
 
 
-def _save_request(req_id: str, model: str, original_model: str, duration_ms: int, tokens_input: int, tokens_output: int, tokens_cache: int, success: bool = True, error: str | None = None, protocol: str | None = None, is_stream: bool = False, thinking: str | None = None, effort: str | None = None) -> None:
+def _save_request(
+    req_id: str,
+    model: str,
+    original_model: str,
+    duration_ms: int,
+    tokens_input: int,
+    tokens_output: int,
+    tokens_cache: int,
+    success: bool = True,
+    error: str | None = None,
+    protocol: str | None = None,
+    is_stream: bool = False,
+    thinking: str | None = None,
+    effort: str | None = None,
+) -> None:
     timestamp = time.strftime("%Y-%m-%dT%H:%M:%S")
     with _db_lock:
         _conn.execute("""
