@@ -19,6 +19,74 @@ This file provides guidance to OpenCode when working with code in this repositor
 - **Entry-point preservation:** The original top-level file remains the entry point; it should re-export or delegate to the package so run commands (`python opencode.py`) and existing imports stay valid.
 - **No new root clutter:** `python/` is the only new top-level directory permitted for code extraction, keeping the Clean Project Root rule intact.
 
+### Python 3.15 Typing & Formatting Standards (`opencode-proxy`)
+
+When adding or modifying code in `opencode-proxy`, strictly adhere to the following rules and patterns:
+
+#### Core Typing Conventions
+* **Target Version:** Write all annotations for Python 3.15.
+* **Built-in Generics:** Use standard built-in collection types directly (`list[int]`, `dict[str, float]`, `tuple[int, ...]`, `set[str]`). Never import `List`, `Dict`, `Tuple`, or `Set` from `typing`.
+* **Abstract Collections:** Import abstract base classes (`Sequence`, `Iterable`, `Mapping`, `Callable`) from `collections.abc`, never from `typing`.
+* **Union & Optional Syntax:** Use the pipe operator (`|`) for unions (`int | str`) instead of `Union`. Always place `None` last (`str | None`) and never use `Optional`.
+* **Modern Generics & Type Aliases:** Use PEP 695 inline type parameter syntax (`def first[T](items: Sequence[T]) -> T:`) and the `type` statement (`type HeaderMap = dict[str, str]`) instead of `TypeVar` or `TypeAlias`.
+* **Self Returns:** Annotate methods returning `self` or class instances in constructors/builders with `typing.Self`.
+
+#### Function Signatures & Types
+* **Abstract Inputs, Concrete Outputs:** Annotate function parameters with general abstract types (`Iterable[str]`, `Mapping[str, object]`) and return values with specific concrete types (`list[str]`, `dict[str, object]`).
+* **Avoid Union Returns:** Return a single concrete type or raise an exception rather than returning unrelated union types (e.g., avoid `int | str`).
+* **Structural Subtyping:** Prefer `typing.Protocol` over rigid inheritance when defining expected interfaces.
+* **Numeric Tower:** Use `float` alone rather than `int | float` when accepting both numeric types.
+* **`object` vs. `Any`:** Use `object` for arbitrary values where type safety should be preserved; use `Any` only as a last resort when interacting with dynamic untyped structures.
+
+#### Logic, Imports & Line Formatting
+* **Explicit Boolean Parentheses:** Always wrap compound boolean expressions and individual comparison clauses in explicit parentheses for clarity.
+* **Import Grouping & Length Sorting:** Group imports into standard library, third-party, and `opencode-proxy` local blocks separated by a single blank line. Within each group, sort import lines by character length from shortest to longest.
+* **Preserve Line Length:** **Do not** wrap, split, or shorten lines of code to conform to PEP 8 line-length limits (e.g., 79 or 88 characters). Keep existing line formatting intact even when inline type annotations extend a signature's length.
+
+#### Untyped Codebase & Type Checker Guidelines
+* **Incremental Typing:** Add full type annotations to all newly written functions, methods, and classes, as well as any existing functions you directly modify. Do not rewrite unrelated untyped files unless explicitly requested.
+* **Gradual Checking Baseline:** When running or configuring static analysis (`pyright` or `mypy`), target Python `3.15` in standard/gradual mode so untyped legacy modules do not block checks on newly annotated code. Do not suppress type errors with `# type: ignore` unless interfacing with an untyped third-party boundary.
+
+#### Reference Pattern Examples
+
+Follow this exact structure when writing or modifying modules in `opencode-proxy`:
+
+```python
+import os
+import json
+from typing import Self, Protocol
+from collections.abc import Iterable, Mapping
+
+import httpx
+from fastapi import Request
+
+from opencode_proxy.config import Settings
+from opencode_proxy.routing.upstream import UpstreamTarget
+
+type PayloadDict = dict[str, object]
+
+
+class ProxyClient(Protocol):
+    def forward(self, path: str, headers: Mapping[str, str]) -> PayloadDict: ...
+
+
+class RequestRouter:
+    def __init__(self, targets: Iterable[UpstreamTarget], timeout: float = 30.0) -> None:
+        self.targets: list[UpstreamTarget] = list(targets)
+        self.timeout: float = timeout
+
+    def with_timeout(self, timeout: float) -> Self:
+        self.timeout = timeout
+        return self
+
+    def select_active(self, raw_headers: Mapping[str, str], allow_fallback: bool) -> list[UpstreamTarget]:
+        selected: list[UpstreamTarget] = []
+        for target in self.targets:
+            if ((target.enabled) and ((target.weight > 0) or (allow_fallback))):
+                selected.append(target)
+        return selected
+```
+
 ## Git & Pull Request Guardrails
 
 - **NEVER** create, open, or merge a Pull Request (`gh pr create`, `gh pr merge`, or via API/MCP) without explicit operator approval in the current turn.
